@@ -12,8 +12,8 @@ const escapeSvg = (text: string) => text.replace(/[&<>"']/g, c => ({ "&": "&amp;
 export class MockImageProvider implements ImageGenerationProvider {
   async generateImage(prompt: string, pageNumber: number, options?: IllustrationOptions) {
     await delay(220);
-    if (options?.referenceImages?.length && typeof document !== "undefined") {
-      return createReferenceComposition(options.referenceImages, pageNumber, options.style || "storybook", options.composition || "wide-scene");
+    if (typeof document !== "undefined") {
+      return createPromptComposition(prompt, options?.referenceImages || [], pageNumber, options?.style || "storybook-watercolor", options?.composition || "wide-scene");
     }
     const palettes = [["#cceaf3", "#fff0b8"], ["#cdebd7", "#ffd5cb"], ["#e5dcff", "#cceaf3"], ["#ffe2ae", "#d5f1dd"]];
     const [a, b] = palettes[(pageNumber - 1) % palettes.length];
@@ -27,20 +27,41 @@ const loadBrowserImage = (src: string) => new Promise<HTMLImageElement>((resolve
   const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src;
 });
 
-async function createReferenceComposition(references: string[], pageNumber: number, style: string, composition: string) {
+async function createPromptComposition(prompt: string, references: string[], pageNumber: number, style: string, composition: string) {
   const canvas = document.createElement("canvas"); canvas.width = 1200; canvas.height = 800;
   const ctx = canvas.getContext("2d"); if (!ctx) return references[0];
   const palettes = [["#cceaf3", "#fff0b8"], ["#cdebd7", "#ffd5cb"], ["#e5dcff", "#cceaf3"], ["#ffe2ae", "#d5f1dd"]];
-  const [a, b] = palettes[(pageNumber - 1) % palettes.length];
+  const promptHash = [...prompt].reduce((total, character) => total + character.charCodeAt(0), 0);
+  const variation = Math.floor(Date.now() / 100) % palettes.length;
+  const [a, b] = palettes[(promptHash + pageNumber + variation) % palettes.length];
   const gradient = ctx.createLinearGradient(0, 0, 1200, 800); gradient.addColorStop(0, a); gradient.addColorStop(1, b); ctx.fillStyle = gradient; ctx.fillRect(0, 0, 1200, 800);
   ctx.globalAlpha = .22; ctx.fillStyle = style.includes("paper") ? "#ff806c" : "#ffffff"; ctx.beginPath(); ctx.arc(1050, 120, 180, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(130, 710, 230, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
   const images = await Promise.all(references.slice(0, 4).map(loadBrowserImage));
-  const main = images[0]; const close = composition === "close-up"; const x = composition === "character-right" ? 510 : 70; const y = close ? 55 : 100; const w = close ? 1080 : 720; const h = close ? 690 : 600;
-  ctx.save(); roundedRect(ctx, x, y, w, h, 54); ctx.clip(); drawCover(ctx, main, x, y, w, h); ctx.restore();
-  ctx.strokeStyle = "rgba(255,255,255,.88)"; ctx.lineWidth = 18; roundedRect(ctx, x, y, w, h, 54); ctx.stroke();
-  images.slice(1).forEach((img, index) => { const size = 185; const cx = composition === "character-right" ? 155 + index * 205 : 895 + (index % 2) * 205; const cy = 205 + Math.floor(index / 2) * 235; ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, size / 2, 0, Math.PI * 2); ctx.clip(); drawCover(ctx, img, cx - size / 2, cy - size / 2, size, size); ctx.restore(); ctx.strokeStyle = "white"; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(cx, cy, size / 2, 0, Math.PI * 2); ctx.stroke(); });
+  if (images.length) {
+    const main = images[0]; const close = composition === "close-up"; const x = composition === "character-right" ? 510 : 70; const y = close ? 55 : 100; const w = close ? 1080 : 720; const h = close ? 690 : 600;
+    ctx.save(); roundedRect(ctx, x, y, w, h, 54); ctx.clip(); drawCover(ctx, main, x, y, w, h); ctx.restore();
+    ctx.strokeStyle = "rgba(255,255,255,.88)"; ctx.lineWidth = 18; roundedRect(ctx, x, y, w, h, 54); ctx.stroke();
+    images.slice(1).forEach((img, index) => { const size = 185; const cx = composition === "character-right" ? 155 + index * 205 : 895 + (index % 2) * 205; const cy = 205 + Math.floor(index / 2) * 235; ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, size / 2, 0, Math.PI * 2); ctx.clip(); drawCover(ctx, img, cx - size / 2, cy - size / 2, size, size); ctx.restore(); ctx.strokeStyle = "white"; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(cx, cy, size / 2, 0, Math.PI * 2); ctx.stroke(); });
+  } else {
+    drawPromptScene(ctx, prompt, style, composition, promptHash + variation);
+  }
   ctx.globalAlpha = style.includes("watercolor") ? .12 : style.includes("pencil") ? .07 : 0; ctx.fillStyle = "#ffffff"; for (let i = 0; i < 180; i++) ctx.fillRect((i * 83) % 1200, (i * 47) % 800, 3, 3); ctx.globalAlpha = 1;
   return canvas.toDataURL("image/jpeg", .9);
+}
+
+function drawPromptScene(ctx: CanvasRenderingContext2D, prompt: string, style: string, composition: string, seed: number) {
+  const lower = prompt.toLowerCase();
+  const objects: Array<[string[], string]> = [[ ["cat", "kitten"], "🐈" ], [["dog", "puppy"], "🐕"], [["bug", "ladybug"], "🐞"], [["van", "truck", "car"], "🚐"], [["space", "rocket", "moon"], "🚀"], [["dinosaur"], "🦕"], [["camp", "tent"], "⛺"], [["pirate", "ship"], "⛵"], [["ball", "soccer", "sport"], "⚽"], [["bed", "night", "stars"], "🌙"], [["school", "classroom"], "🎒"], [["rainbow"], "🌈"], [["sun"], "☀️"]];
+  const found = objects.filter(([words]) => words.some(word => lower.includes(word))).map(([, icon]) => icon);
+  const icons = found.length ? found.slice(0, 3) : ["🧒", "⭐"];
+  ctx.fillStyle = "rgba(67,145,99,.28)"; ctx.beginPath(); ctx.moveTo(0, 610); ctx.quadraticCurveTo(320, 500, 600, 625); ctx.quadraticCurveTo(920, 710, 1200, 565); ctx.lineTo(1200, 800); ctx.lineTo(0, 800); ctx.closePath(); ctx.fill();
+  const characterX = composition === "character-right" ? 850 : composition === "character-left" ? 260 : 515;
+  const baseSize = composition === "close-up" ? 300 : 220;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  icons.forEach((icon, index) => { const x = characterX + (index - (icons.length - 1) / 2) * (composition === "close-up" ? 260 : 285); const y = 410 + ((seed + index) % 3 - 1) * 48; ctx.save(); ctx.shadowColor = "rgba(23,70,91,.18)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 18; ctx.font = `${baseSize - index * 18}px Apple Color Emoji, Segoe UI Emoji`; ctx.fillText(icon, x, y); ctx.restore(); });
+  if (style === "paper-cut") { ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 12; ctx.setLineDash([28, 18]); ctx.beginPath(); ctx.arc(1020, 165, 100, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+  if (style === "bold-cartoon") { ctx.strokeStyle = "rgba(23,70,91,.32)"; ctx.lineWidth = 14; roundedRect(ctx, 45, 45, 1110, 710, 52); ctx.stroke(); }
+  if (lower.includes("night") || lower.includes("stars")) { ctx.fillStyle = "rgba(23,70,91,.22)"; ctx.fillRect(0, 0, 1200, 800); ctx.font = "74px Apple Color Emoji, Segoe UI Emoji"; ctx.fillText("✨", 1010, 150); }
 }
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
