@@ -2,21 +2,54 @@ import { bookSchema, Book, GenerationSettings } from "./types";
 import { wordFamilies } from "./data";
 
 export interface TextGenerationProvider { generateBook(settings: GenerationSettings, onProgress?: (message: string) => void): Promise<Book> }
-export interface ImageGenerationProvider { generateImage(prompt: string, pageNumber: number): Promise<string> }
+export type IllustrationOptions = { style?: string; composition?: string; referenceImages?: string[] };
+export interface ImageGenerationProvider { generateImage(prompt: string, pageNumber: number, options?: IllustrationOptions): Promise<string> }
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const uid = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2);
 const escapeSvg = (text: string) => text.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]!));
 
 export class MockImageProvider implements ImageGenerationProvider {
-  async generateImage(prompt: string, pageNumber: number) {
+  async generateImage(prompt: string, pageNumber: number, options?: IllustrationOptions) {
     await delay(220);
+    if (options?.referenceImages?.length && typeof document !== "undefined") {
+      return createReferenceComposition(options.referenceImages, pageNumber, options.style || "storybook", options.composition || "wide-scene");
+    }
     const palettes = [["#cceaf3", "#fff0b8"], ["#cdebd7", "#ffd5cb"], ["#e5dcff", "#cceaf3"], ["#ffe2ae", "#d5f1dd"]];
     const [a, b] = palettes[(pageNumber - 1) % palettes.length];
     const objects = ["🌈", "⭐", "🐾", "🌻", "☁️", "🪁"];
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="650" viewBox="0 0 1000 650"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="1000" height="650" rx="48" fill="url(#g)"/><circle cx="160" cy="120" r="75" fill="#fff" opacity=".48"/><circle cx="840" cy="500" r="125" fill="#fff" opacity=".3"/><path d="M0 520 Q230 410 480 525 T1000 490 V650 H0Z" fill="#4ca778" opacity=".35"/><text x="500" y="380" text-anchor="middle" font-size="220">${objects[(pageNumber - 1) % objects.length]}</text><title>${escapeSvg(prompt)}</title></svg>`;
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
   }
+}
+
+const loadBrowserImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+  const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src;
+});
+
+async function createReferenceComposition(references: string[], pageNumber: number, style: string, composition: string) {
+  const canvas = document.createElement("canvas"); canvas.width = 1200; canvas.height = 800;
+  const ctx = canvas.getContext("2d"); if (!ctx) return references[0];
+  const palettes = [["#cceaf3", "#fff0b8"], ["#cdebd7", "#ffd5cb"], ["#e5dcff", "#cceaf3"], ["#ffe2ae", "#d5f1dd"]];
+  const [a, b] = palettes[(pageNumber - 1) % palettes.length];
+  const gradient = ctx.createLinearGradient(0, 0, 1200, 800); gradient.addColorStop(0, a); gradient.addColorStop(1, b); ctx.fillStyle = gradient; ctx.fillRect(0, 0, 1200, 800);
+  ctx.globalAlpha = .22; ctx.fillStyle = style.includes("paper") ? "#ff806c" : "#ffffff"; ctx.beginPath(); ctx.arc(1050, 120, 180, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(130, 710, 230, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+  const images = await Promise.all(references.slice(0, 4).map(loadBrowserImage));
+  const main = images[0]; const close = composition === "close-up"; const x = composition === "character-right" ? 510 : 70; const y = close ? 55 : 100; const w = close ? 1080 : 720; const h = close ? 690 : 600;
+  ctx.save(); roundedRect(ctx, x, y, w, h, 54); ctx.clip(); drawCover(ctx, main, x, y, w, h); ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,.88)"; ctx.lineWidth = 18; roundedRect(ctx, x, y, w, h, 54); ctx.stroke();
+  images.slice(1).forEach((img, index) => { const size = 185; const cx = composition === "character-right" ? 155 + index * 205 : 895 + (index % 2) * 205; const cy = 205 + Math.floor(index / 2) * 235; ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, size / 2, 0, Math.PI * 2); ctx.clip(); drawCover(ctx, img, cx - size / 2, cy - size / 2, size, size); ctx.restore(); ctx.strokeStyle = "white"; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(cx, cy, size / 2, 0, Math.PI * 2); ctx.stroke(); });
+  ctx.globalAlpha = style.includes("watercolor") ? .12 : style.includes("pencil") ? .07 : 0; ctx.fillStyle = "#ffffff"; for (let i = 0; i < 180; i++) ctx.fillRect((i * 83) % 1200, (i * 47) % 800, 3, 3); ctx.globalAlpha = 1;
+  return canvas.toDataURL("image/jpeg", .9);
+}
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
+  ctx.beginPath(); ctx.roundRect(x, y, width, height, radius);
+}
+
+function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, width: number, height: number) {
+  const scale = Math.max(width / img.width, height / img.height); const sw = width / scale; const sh = height / scale;
+  ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, width, height);
 }
 
 const sentenceTemplates = [

@@ -10,6 +10,9 @@ export const bookPageSchema = z.object({
   targetWordsUsed: z.array(z.string()),
   illustrationPrompt: z.string().min(1),
   imageUrl: z.string().optional(),
+  referenceImages: z.array(z.string()).optional(),
+  illustrationStyle: z.string().optional(),
+  illustrationComposition: z.string().optional(),
 });
 
 export const bookSchema = z.object({
@@ -20,6 +23,7 @@ export const bookSchema = z.object({
   characterName: z.string().min(1),
   characterDescription: z.string(),
   targetWords: z.array(z.string()),
+  referenceImages: z.array(z.string()).optional(),
   pages: z.array(bookPageSchema).min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
