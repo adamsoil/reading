@@ -1,0 +1,24 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Play, Square, Type, X } from "lucide-react";
+import { Book } from "@/lib/types";
+import { Button, cn, Pill } from "./ui";
+
+export function ReadingMode({ book, onClose }: { book: Book; onClose: () => void }) {
+  const [page, setPage] = useState(0); const [caseMode, setCaseMode] = useState<"standard"|"lower"|"upper">("standard"); const [targetHighlight, setTargetHighlight] = useState(true); const [focus, setFocus] = useState(false); const [rate, setRate] = useState(0.85); const [speaking, setSpeaking] = useState(false);
+  const current = book.pages[page];
+  useEffect(() => () => speechSynthesis?.cancel(), []);
+  const displayText = caseMode === "lower" ? current.text.toLowerCase() : caseMode === "upper" ? current.text.toUpperCase() : current.text;
+  const parts = useMemo(() => displayText.split(/(\s+)/), [displayText]);
+  const read = (all = false) => { if (!("speechSynthesis" in window)) return; speechSynthesis.cancel(); const text = all ? book.pages.map(p => p.text).join(" ") : current.text; const utterance = new SpeechSynthesisUtterance(text); utterance.rate = rate; utterance.onend = () => setSpeaking(false); utterance.onerror = () => setSpeaking(false); setSpeaking(true); speechSynthesis.speak(utterance); };
+  const stop = () => { speechSynthesis.cancel(); setSpeaking(false); };
+  return <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#fffdf7]">
+    <header className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2ebe7] bg-white px-4 py-3"><button onClick={onClose} className="inline-flex items-center gap-2 rounded-xl p-2 font-bold text-navy hover:bg-slate-50"><X className="h-5 w-5" /> Exit reading</button><div className="flex items-center gap-2"><Button variant="ghost" onClick={() => setFocus(!focus)}><Type className="h-4 w-4" /> {focus ? "Show picture" : "Focus mode"}</Button><select aria-label="Text case" value={caseMode} onChange={e => setCaseMode(e.target.value as typeof caseMode)} className="min-h-11 rounded-xl border-2 border-[#dce8e7] px-3 font-bold"><option value="standard">Standard case</option><option value="lower">lowercase</option><option value="upper">UPPERCASE</option></select></div></header>
+    <main className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 sm:p-8"><article className={cn("mx-auto grid w-full max-w-6xl items-center gap-6", !focus && "lg:grid-cols-[1.15fr_.85fr]")}>
+      {!focus && <div className="overflow-hidden rounded-[2rem] bg-sky shadow-soft"><div className="aspect-[4/3] w-full">{current.imageUrl ? <img src={current.imageUrl} alt={`Illustration for page ${current.pageNumber}`} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-8xl">🖼️</div>}</div></div>}
+      <div className={cn("flex min-h-64 flex-col justify-center rounded-[2rem] bg-white p-7 shadow-soft sm:p-10", focus && "mx-auto max-w-4xl text-center")}><div className="mb-5 flex items-center justify-between"><Pill tone="yellow">Page {page + 1} of {book.pages.length}</Pill><button onClick={() => setTargetHighlight(!targetHighlight)} className={cn("rounded-full px-3 py-1.5 text-xs font-bold", targetHighlight ? "bg-mint text-[#2f6a48]" : "bg-slate-100 text-slate-500")}>Target words {targetHighlight ? "on" : "off"}</button></div><p className={cn("storybook-text text-3xl font-semibold leading-[1.55] text-navy sm:text-4xl lg:text-5xl", focus && "sm:text-5xl lg:text-6xl")}>{parts.map((part, i) => { const clean = part.toLowerCase().replace(/[^a-z]/g, ""); const hit = targetHighlight && book.targetWords.some(w => w.toLowerCase() === clean); return <span key={i} className={hit ? "rounded-lg bg-sun/70 px-1" : ""}>{part}</span>; })}</p></div>
+    </article></main>
+    <footer className="no-print safe-bottom border-t border-[#e2ebe7] bg-white px-4 py-3"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3"><Button variant="secondary" disabled={page === 0} onClick={() => setPage(p => p - 1)}><ChevronLeft className="h-5 w-5" /> Previous</Button><div className="flex items-center gap-2"><Button variant="ghost" onClick={() => speaking ? stop() : read(false)}>{speaking ? <><Square className="h-4 w-4" /> Stop</> : <><Play className="h-4 w-4" /> Read page</>}</Button><Button variant="ghost" onClick={() => read(true)}>Read all</Button><label className="hidden items-center gap-2 text-xs font-bold sm:flex">Speed <input aria-label="Narration speed" type="range" min="0.6" max="1.2" step="0.1" value={rate} onChange={e => setRate(Number(e.target.value))} /></label></div><Button variant="dark" disabled={page === book.pages.length - 1} onClick={() => setPage(p => p + 1)}>Next <ChevronRight className="h-5 w-5" /></Button></div></footer>
+  </div>;
+}

@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: #fffaf0; color: #22343c; font-family: Inter, ui-rounded, "Nunito Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+button, input, textarea, select { font: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #ff806c; outline-offset: 3px; }
+.storybook-text { font-family: "Avenir Next", Avenir, ui-rounded, system-ui, sans-serif; letter-spacing: .012em; }
+.paper-grid { background-image: radial-gradient(#bfd6dc 1px, transparent 1px); background-size: 24px 24px; }
+.scrollbar-thin { scrollbar-width: thin; scrollbar-color: #b9d7db transparent; }
+.safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+@media print {
+  body { background: white !important; }
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  .print-sheet { box-shadow: none !important; border: 0 !important; break-after: page; page-break-after: always; min-height: 95vh; }
+  .print-two { display: grid !important; grid-template-columns: 1fr 1fr; gap: .3in; }
+  .print-two .print-sheet { min-height: 45vh; break-after: auto; page-break-after: auto; border: 1px solid #ddd !important; padding: .25in; }
+  .print-ink img { filter: grayscale(1) contrast(.8); }
+  @page { size: letter; margin: .45in; }
+}
+.print-only { display: none; }
