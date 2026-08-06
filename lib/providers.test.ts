@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { MockTextProvider, OpenAIImageProvider } from "./providers";
+import { MockTextProvider, OpenAIImageProvider, OpenAITextProvider } from "./providers";
 import { bookSchema, GenerationSettings } from "./types";
 
 const settings: GenerationSettings = {
+  storyPrompt: "Milo helps a lost kitten find its family in the park.",
   theme: "camping", characterName: "Milo", setting: "a green camp", pageCount: 5,
   readingLevel: "first-reader", maxWords: 6, maxSentences: 1, repeatPhrases: true,
   allowDialogue: false, requiredWords: ["cat", "run", "sun"], sightWords: ["the", "can"],
@@ -47,6 +48,25 @@ describe("AI image provider", () => {
     globalThis.fetch = async () => new Response(JSON.stringify({ error: "Check API access." }), { status: 502 });
     try {
       await expect(new OpenAIImageProvider().generateImage("A fox reading", 2)).rejects.toThrow("Check API access.");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("AI story provider", () => {
+  it("turns the structured story response into an editable book", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ story: {
+      title: "Milo Helps",
+      pages: Array.from({ length: 5 }, (_, index) => ({ text: `Milo can help ${index + 1}.`, illustrationPrompt: `Milo helps in scene ${index + 1}.` })),
+    } }), { status: 200 });
+    try {
+      const book = await new OpenAITextProvider().generateBook(settings);
+      expect(book.title).toBe("Milo Helps");
+      expect(book.pages).toHaveLength(5);
+      expect(book.pages[0].illustrationPrompt).toContain("scene 1");
+      expect(bookSchema.safeParse(book).success).toBe(true);
     } finally {
       globalThis.fetch = originalFetch;
     }

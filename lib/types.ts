@@ -33,6 +33,7 @@ export type Book = z.infer<typeof bookSchema>;
 export type BookPage = z.infer<typeof bookPageSchema>;
 
 export type GenerationSettings = {
+  storyPrompt: string;
   title?: string;
   theme: string;
   characterName: string;

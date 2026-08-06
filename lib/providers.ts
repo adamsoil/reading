@@ -41,6 +41,57 @@ export class OpenAIImageProvider implements ImageGenerationProvider {
   }
 }
 
+export class OpenAITextProvider implements TextGenerationProvider {
+  constructor(private images: ImageGenerationProvider = new OpenAIImageProvider()) {}
+
+  async generateBook(settings: GenerationSettings, onProgress?: (message: string) => void) {
+    onProgress?.("Writing your story with AI…");
+    const response = await fetch("/api/stories", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(settings),
+    });
+    const result = await response.json().catch(() => ({})) as {
+      story?: { title?: string; pages?: Array<{ text?: string; illustrationPrompt?: string }> };
+      error?: string;
+    };
+    if (!response.ok || !result.story?.pages?.length) throw new Error(result.error || "The AI story writer could not create this book.");
+
+    const now = new Date().toISOString();
+    const draft: Book = {
+      id: uid(),
+      title: result.story.title?.trim() || settings.title?.trim() || `${settings.characterName}'s Story`,
+      readingLevel: settings.readingLevel,
+      theme: settings.theme,
+      characterName: settings.characterName,
+      characterDescription: settings.characterDescription,
+      targetWords: settings.requiredWords,
+      pages: result.story.pages.slice(0, settings.pageCount).map((page, index) => {
+        const text = page.text?.trim() || `${settings.characterName} has a happy day.`;
+        return {
+          id: uid(),
+          pageNumber: index + 1,
+          text,
+          targetWordsUsed: settings.requiredWords.filter(word => text.toLowerCase().includes(word.toLowerCase())),
+          illustrationPrompt: page.illustrationPrompt?.trim() || `${settings.characterDescription}. ${text} Set in ${settings.setting}. Children's picture-book illustration, no text or logos.`,
+        };
+      }),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const book = bookSchema.parse(draft);
+    if (settings.generateImages) {
+      for (const page of book.pages) {
+        onProgress?.(`Illustrating page ${page.pageNumber} of ${book.pages.length} with AI…`);
+        try { page.imageUrl = await this.images.generateImage(page.illustrationPrompt, page.pageNumber, { quality: "low" }); }
+        catch { /* Keep the finished story when one image fails. */ }
+      }
+    }
+    onProgress?.("Finishing your book…");
+    return book;
+  }
+}
+
 const loadBrowserImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src;
 });
@@ -137,5 +188,5 @@ export class MockTextProvider implements TextGenerationProvider {
   }
 }
 
-export const textProvider: TextGenerationProvider = new MockTextProvider();
+export const textProvider: TextGenerationProvider = new OpenAITextProvider();
 export const imageProvider: ImageGenerationProvider = new OpenAIImageProvider();
