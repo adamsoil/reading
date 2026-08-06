@@ -2,7 +2,7 @@ import { bookSchema, Book, GenerationSettings } from "./types";
 import { wordFamilies } from "./data";
 
 export interface TextGenerationProvider { generateBook(settings: GenerationSettings, onProgress?: (message: string) => void): Promise<Book> }
-export type IllustrationOptions = { style?: string; composition?: string; referenceImages?: string[] };
+export type IllustrationOptions = { style?: string; composition?: string; referenceImages?: string[]; quality?: "low" | "medium" };
 export interface ImageGenerationProvider { generateImage(prompt: string, pageNumber: number, options?: IllustrationOptions): Promise<string> }
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -20,6 +20,24 @@ export class MockImageProvider implements ImageGenerationProvider {
     const objects = ["🌈", "⭐", "🐾", "🌻", "☁️", "🪁"];
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="650" viewBox="0 0 1000 650"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="1000" height="650" rx="48" fill="url(#g)"/><circle cx="160" cy="120" r="75" fill="#fff" opacity=".48"/><circle cx="840" cy="500" r="125" fill="#fff" opacity=".3"/><path d="M0 520 Q230 410 480 525 T1000 490 V650 H0Z" fill="#4ca778" opacity=".35"/><text x="500" y="380" text-anchor="middle" font-size="220">${objects[(pageNumber - 1) % objects.length]}</text><title>${escapeSvg(prompt)}</title></svg>`;
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  }
+}
+
+export class OpenAIImageProvider implements ImageGenerationProvider {
+  async generateImage(prompt: string, pageNumber: number, options?: IllustrationOptions) {
+    const response = await fetch("/api/illustrations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        pageNumber,
+        quality: options?.quality || "low",
+        referenceImages: options?.referenceImages || [],
+      }),
+    });
+    const result = await response.json().catch(() => ({})) as { imageUrl?: string; error?: string };
+    if (!response.ok || !result.imageUrl) throw new Error(result.error || "The AI illustrator could not create this picture.");
+    return result.imageUrl;
   }
 }
 
@@ -119,7 +137,5 @@ export class MockTextProvider implements TextGenerationProvider {
   }
 }
 
-// Swap these constructors for real API-backed implementations. Keep provider
-// responses behind bookSchema validation so malformed model output cannot enter the editor.
 export const textProvider: TextGenerationProvider = new MockTextProvider();
-export const imageProvider: ImageGenerationProvider = new MockImageProvider();
+export const imageProvider: ImageGenerationProvider = new OpenAIImageProvider();

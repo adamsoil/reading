@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MockTextProvider } from "./providers";
+import { MockTextProvider, OpenAIImageProvider } from "./providers";
 import { bookSchema, GenerationSettings } from "./types";
 
 const settings: GenerationSettings = {
@@ -21,5 +21,34 @@ describe("mock book provider", () => {
   it("does not use avoided words", async () => {
     const book = await new MockTextProvider().generateBook(settings);
     expect(book.pages.map(page => page.text).join(" ").toLowerCase()).not.toContain("scary");
+  });
+});
+
+describe("AI image provider", () => {
+  it("sends prompt, quality, and references to the secure site endpoint", async () => {
+    const originalFetch = globalThis.fetch;
+    let requestBody: Record<string, unknown> = {};
+    globalThis.fetch = async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ imageUrl: "data:image/jpeg;base64,abc" }), { status: 200 });
+    };
+    try {
+      const result = await new OpenAIImageProvider().generateImage("A fox reading", 2, { quality: "medium", referenceImages: ["data:image/jpeg;base64,ref"] });
+      expect(result).toBe("data:image/jpeg;base64,abc");
+      expect(requestBody).toMatchObject({ prompt: "A fox reading", pageNumber: 2, quality: "medium" });
+      expect(requestBody.referenceImages).toHaveLength(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("shows the safe server error", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: "Check API access." }), { status: 502 });
+    try {
+      await expect(new OpenAIImageProvider().generateImage("A fox reading", 2)).rejects.toThrow("Check API access.");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
