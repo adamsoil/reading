@@ -32,6 +32,28 @@ function dataUrlToBlob(source: string) {
   return new Blob([bytes], { type: match[1] });
 }
 
+function openAIAuthError(status: number, code?: string) {
+  if (status === 401) return illustrationError("OpenAI rejected this API key. Replace OPENAI_API_KEY with a current key from platform.openai.com.", 401);
+  if (status === 403) return illustrationError("The key is valid, but its OpenAI project does not have permission to use GPT Image. Check API billing, key permissions, and organization verification.", 403);
+  if (status === 404 || code === "model_not_found") return illustrationError("GPT Image 2 is not available to this OpenAI project yet.", 404);
+  return null;
+}
+
+async function handleIllustrationStatus(env: Env) {
+  if (!env.OPENAI_API_KEY) return illustrationError("The AI illustrator is not configured yet.", 503);
+  let response: Response;
+  try {
+    response = await fetch("https://api.openai.com/v1/models/gpt-image-2", {
+      headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` },
+    });
+  } catch {
+    return illustrationError("The AI image service could not be reached.", 502);
+  }
+  const result = await response.json().catch(() => ({})) as { error?: { code?: string } };
+  if (!response.ok) return openAIAuthError(response.status, result.error?.code) || illustrationError("The OpenAI connection check failed.", 502);
+  return new Response(JSON.stringify({ ok: true, model: "gpt-image-2" }), { headers: illustrationHeaders });
+}
+
 async function handleIllustration(request: Request, env: Env) {
   if (!env.OPENAI_API_KEY) return illustrationError("The AI illustrator is not configured yet.", 503);
   let body: IllustrationRequest;
@@ -68,8 +90,10 @@ async function handleIllustration(request: Request, env: Env) {
   }
   const result = await openAIResponse.json().catch(() => ({})) as { data?: Array<{ b64_json?: string }>; error?: { code?: string } };
   if (!openAIResponse.ok) {
+    console.warn("OpenAI illustration request failed", { status: openAIResponse.status, code: result.error?.code, requestId: openAIResponse.headers.get("x-request-id") });
     if (result.error?.code === "moderation_blocked") return illustrationError("Try changing the picture description or reference image, then create it again.", 400);
-    if (openAIResponse.status === 401 || openAIResponse.status === 403) return illustrationError("The OpenAI key could not be authorized. Check the Site secret and API project access.", 502);
+    const authError = openAIAuthError(openAIResponse.status, result.error?.code);
+    if (authError) return authError;
     if (openAIResponse.status === 429) return illustrationError("The AI image limit was reached. Please wait a moment and try again.", 429);
     return illustrationError("The AI illustrator could not create this picture. Please try again.", 502);
   }
@@ -86,6 +110,10 @@ interface ExecutionContext {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/api/illustrations/status") {
+      if (request.method !== "GET") return illustrationError("Method not allowed.", 405);
+      return handleIllustrationStatus(env);
+    }
     if (url.pathname === "/api/illustrations") {
       if (request.method !== "POST") return illustrationError("Method not allowed.", 405);
       return handleIllustration(request, env);
