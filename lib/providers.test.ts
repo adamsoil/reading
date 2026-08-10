@@ -59,11 +59,16 @@ describe("AI story provider", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async () => new Response(JSON.stringify({ story: {
       title: "Milo Helps",
+      theme: "kindness",
+      characterName: "Milo",
+      characterDescription: "Milo is a small brown bear in a yellow hoodie and red shoes.",
       pages: Array.from({ length: 5 }, (_, index) => ({ text: `Milo can help ${index + 1}.`, illustrationPrompt: `Milo helps in scene ${index + 1}.` })),
     } }), { status: 200 });
     try {
       const book = await new OpenAITextProvider().generateBook(settings);
       expect(book.title).toBe("Milo Helps");
+      expect(book.theme).toBe("kindness");
+      expect(book.characterDescription).toContain("small brown bear");
       expect(book.pages).toHaveLength(5);
       expect(book.pages[0].illustrationPrompt).toContain("scene 1");
       expect(bookSchema.safeParse(book).success).toBe(true);

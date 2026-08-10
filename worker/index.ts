@@ -77,30 +77,17 @@ async function handleStory(request: Request, env: Env) {
   let body: StoryRequest;
   try { body = await request.json(); } catch { return illustrationError("The story request could not be read.", 400); }
   const storyPrompt = body.storyPrompt?.trim();
-  const characterName = body.characterName?.trim();
   const pageCount = Math.min(8, Math.max(4, Number(body.pageCount) || 4));
-  const maxWords = Math.min(30, Math.max(3, Number(body.maxWords) || 8));
-  const maxSentences = Math.min(3, Math.max(1, Number(body.maxSentences) || 1));
-  if (!storyPrompt || storyPrompt.length < 10 || storyPrompt.length > 2500 || !characterName) return illustrationError("Add a little more detail to the story idea and main character.", 400);
+  const maxWords = 12;
+  const maxSentences = 2;
+  if (!storyPrompt || storyPrompt.length < 10 || storyPrompt.length > 2500) return illustrationError("Add a little more detail to the story idea.", 400);
   const storyInput = {
     storyPrompt,
-    requestedTitle: body.title?.trim() || null,
-    theme: body.theme?.slice(0, 120),
-    characterName,
-    otherCharacters: body.additionalCharacters?.slice(0, 300),
-    setting: body.setting?.slice(0, 300),
-    gentleLesson: body.lesson?.slice(0, 300),
-    readingLevel: body.readingLevel,
     pageCount,
     maxWordsPerPage: maxWords,
     maxSentencesPerPage: maxSentences,
-    useRepeatedPhrases: Boolean(body.repeatPhrases),
-    allowSimpleDialogue: Boolean(body.allowDialogue),
-    requiredWords: (body.requiredWords || []).slice(0, 40),
-    sightWords: (body.sightWords || []).slice(0, 40),
-    wordFamilies: (body.wordFamilies || []).slice(0, 20),
-    avoidWords: (body.avoidWords || []).slice(0, 40),
-    characterAppearance: body.characterDescription?.slice(0, 1200),
+    readingLevel: "first-reader",
+    automaticallyIllustrate: true,
   };
   const pageSchema = {
     type: "object",
@@ -120,14 +107,17 @@ async function handleStory(request: Request, env: Env) {
         model: "gpt-5.6-luna",
         reasoning: { effort: "low" },
         max_output_tokens: 4000,
-        instructions: "Write a warm, coherent first-reading book for a young child. Follow every reading constraint. Use the requested words naturally across the whole book and never use avoided words. Give the story a clear beginning, small middle problem or discovery, and satisfying gentle ending. Each illustration prompt must describe the complete visible scene, recurring character appearance, action, setting, mood, and composition. Ask for polished children's picture-book art with no written text, letters, logos, trademarks, or frightening imagery. Return only the required structured result.",
+        instructions: "Write a warm, coherent first-reading book for a young child using the user's prompt as the creative brief. Infer an appealing title, concise theme, main character name or label, and a specific consistent visual description for every recurring character. Do not repeat generic placeholder wording from the request. Give the story a clear beginning, small middle problem or discovery, and satisfying gentle ending. Each illustration prompt must stand alone and describe the complete visible scene, all recurring character appearances, action, setting, mood, lighting, art style, and composition. Ask for polished children's picture-book art with no written text, letters, logos, trademarks, or frightening imagery. Return only the required structured result.",
         input: `Create the book from these requirements:\n${JSON.stringify(storyInput)}`,
         text: { format: { type: "json_schema", name: "first_reading_book", strict: true, schema: {
           type: "object",
           additionalProperties: false,
-          required: ["title", "pages"],
+          required: ["title", "theme", "characterName", "characterDescription", "pages"],
           properties: {
             title: { type: "string" },
+            theme: { type: "string" },
+            characterName: { type: "string" },
+            characterDescription: { type: "string" },
             pages: { type: "array", minItems: pageCount, maxItems: pageCount, items: pageSchema },
           },
         } } },
@@ -145,8 +135,8 @@ async function handleStory(request: Request, env: Env) {
     return illustrationError("The AI story writer could not create this book. Please try again.", 502);
   }
   try {
-    const story = JSON.parse(findResponseText(result)) as { title: string; pages: Array<{ text: string; illustrationPrompt: string }> };
-    if (!story.title?.trim() || story.pages?.length !== pageCount) throw new Error("Invalid story");
+    const story = JSON.parse(findResponseText(result)) as { title: string; theme: string; characterName: string; characterDescription: string; pages: Array<{ text: string; illustrationPrompt: string }> };
+    if (!story.title?.trim() || !story.theme?.trim() || !story.characterName?.trim() || !story.characterDescription?.trim() || story.pages?.length !== pageCount) throw new Error("Invalid story");
     story.pages = story.pages.map(page => ({ ...page, text: capPageText(page.text, maxWords, maxSentences) }));
     return new Response(JSON.stringify({ story, model: "gpt-5.6-luna" }), { headers: illustrationHeaders });
   } catch {

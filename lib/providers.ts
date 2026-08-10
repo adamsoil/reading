@@ -52,7 +52,13 @@ export class OpenAITextProvider implements TextGenerationProvider {
       body: JSON.stringify(settings),
     });
     const result = await response.json().catch(() => ({})) as {
-      story?: { title?: string; pages?: Array<{ text?: string; illustrationPrompt?: string }> };
+      story?: {
+        title?: string;
+        theme?: string;
+        characterName?: string;
+        characterDescription?: string;
+        pages?: Array<{ text?: string; illustrationPrompt?: string }>;
+      };
       error?: string;
     };
     if (!response.ok || !result.story?.pages?.length) throw new Error(result.error || "The AI story writer could not create this book.");
@@ -62,9 +68,9 @@ export class OpenAITextProvider implements TextGenerationProvider {
       id: uid(),
       title: result.story.title?.trim() || settings.title?.trim() || `${settings.characterName}'s Story`,
       readingLevel: settings.readingLevel,
-      theme: settings.theme,
-      characterName: settings.characterName,
-      characterDescription: settings.characterDescription,
+      theme: result.story.theme?.trim() || settings.theme,
+      characterName: result.story.characterName?.trim() || settings.characterName,
+      characterDescription: result.story.characterDescription?.trim() || settings.characterDescription,
       targetWords: settings.requiredWords,
       pages: result.story.pages.slice(0, settings.pageCount).map((page, index) => {
         const text = page.text?.trim() || `${settings.characterName} has a happy day.`;
