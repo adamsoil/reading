@@ -8,6 +8,26 @@ export interface ImageGenerationProvider { generateImage(prompt: string, pageNum
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const uid = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2);
 const escapeSvg = (text: string) => text.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]!));
+const uniqueWords = (words: string[]) => [...new Set(words.map(word => word.trim().toLowerCase()).filter(Boolean))];
+
+export async function rewritePageWithCvc(book: Book, pageIndex: number, words: string[]) {
+  const response = await fetch("/api/rewrite-page", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      title: book.title,
+      theme: book.theme,
+      characterName: book.characterName,
+      pageIndex,
+      pages: book.pages.map(page => page.text),
+      words: uniqueWords(words),
+      avoidWords: book.avoidWords || [],
+    }),
+  });
+  const result = await response.json().catch(() => ({})) as { text?: string; error?: string };
+  if (!response.ok || !result.text?.trim()) throw new Error(result.error || "This page could not be rewritten.");
+  return result.text.trim();
+}
 
 export class MockImageProvider implements ImageGenerationProvider {
   async generateImage(prompt: string, pageNumber: number, options?: IllustrationOptions) {
@@ -64,6 +84,9 @@ export class OpenAITextProvider implements TextGenerationProvider {
     if (!response.ok || !result.story?.pages?.length) throw new Error(result.error || "The AI story writer could not create this book.");
 
     const now = new Date().toISOString();
+    const familyWords = settings.wordFamilies.flatMap(family => wordFamilies[family] || []);
+    const avoid = new Set(settings.avoidWords.map(word => word.toLowerCase()));
+    const targetWords = uniqueWords([...settings.requiredWords, ...familyWords]).filter(word => !avoid.has(word));
     const draft: Book = {
       id: uid(),
       title: result.story.title?.trim() || settings.title?.trim() || `${settings.characterName}'s Story`,
@@ -71,14 +94,16 @@ export class OpenAITextProvider implements TextGenerationProvider {
       theme: result.story.theme?.trim() || settings.theme,
       characterName: result.story.characterName?.trim() || settings.characterName,
       characterDescription: result.story.characterDescription?.trim() || settings.characterDescription,
-      targetWords: settings.requiredWords,
+      targetWords,
+      wordFamilies: settings.wordFamilies,
+      avoidWords: settings.avoidWords,
       pages: result.story.pages.slice(0, settings.pageCount).map((page, index) => {
         const text = page.text?.trim() || `${settings.characterName} has a happy day.`;
         return {
           id: uid(),
           pageNumber: index + 1,
           text,
-          targetWordsUsed: settings.requiredWords.filter(word => text.toLowerCase().includes(word.toLowerCase())),
+          targetWordsUsed: targetWords.filter(word => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i").test(text)),
           illustrationPrompt: page.illustrationPrompt?.trim() || `${settings.characterDescription}. ${text} Set in ${settings.setting}. Children's picture-book illustration, no text or logos.`,
         };
       }),

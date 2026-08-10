@@ -40,6 +40,16 @@ type StoryRequest = {
   characterDescription?: string;
 };
 
+type RewritePageRequest = {
+  title?: string;
+  theme?: string;
+  characterName?: string;
+  pageIndex?: number;
+  pages?: string[];
+  words?: string[];
+  avoidWords?: string[];
+};
+
 const illustrationHeaders = { "content-type": "application/json", "cache-control": "no-store" };
 
 function illustrationError(message: string, status: number) {
@@ -87,6 +97,9 @@ async function handleStory(request: Request, env: Env) {
     maxWordsPerPage: maxWords,
     maxSentencesPerPage: maxSentences,
     readingLevel: "first-reader",
+    targetWords: (body.requiredWords || []).map(word => word.trim().toLowerCase()).filter(Boolean),
+    cvcWordFamilies: body.wordFamilies || [],
+    wordsToAvoid: (body.avoidWords || []).map(word => word.trim().toLowerCase()).filter(Boolean),
     automaticallyIllustrate: true,
   };
   const pageSchema = {
@@ -107,7 +120,7 @@ async function handleStory(request: Request, env: Env) {
         model: "gpt-5.6-luna",
         reasoning: { effort: "low" },
         max_output_tokens: 4000,
-        instructions: "Write a warm, coherent first-reading book for a young child using the user's prompt as the creative brief. Infer an appealing title, concise theme, main character name or label, and a specific consistent visual description for every recurring character. Do not repeat generic placeholder wording from the request. Give the story a clear beginning, small middle problem or discovery, and satisfying gentle ending. Each illustration prompt must stand alone and describe the complete visible scene, all recurring character appearances, action, setting, mood, lighting, art style, and composition. Ask for polished children's picture-book art with no written text, letters, logos, trademarks, or frightening imagery. Return only the required structured result.",
+        instructions: "Write a warm, coherent first-reading book for a young child using the user's prompt as the creative brief. Infer an appealing title, concise theme, main character name or label, and a specific consistent visual description for every recurring character. Give the story a clear beginning, small middle problem or discovery, and satisfying gentle ending. Naturally use every target word at least once across the book. Deliberately draw additional simple CVC words from the selected word families, but never use any word in wordsToAvoid. Keep the story coherent: reading-word requirements must support the action rather than becoming unrelated sentences. Each illustration prompt must stand alone and describe the complete visible scene, all recurring character appearances, action, setting, mood, lighting, art style, and composition. Ask for polished children's picture-book art with no written text, letters, logos, trademarks, or frightening imagery. Return only the required structured result.",
         input: `Create the book from these requirements:\n${JSON.stringify(storyInput)}`,
         text: { format: { type: "json_schema", name: "first_reading_book", strict: true, schema: {
           type: "object",
@@ -142,6 +155,38 @@ async function handleStory(request: Request, env: Env) {
   } catch {
     return illustrationError("The AI story needs another try before it can be opened.", 502);
   }
+}
+
+async function handleRewritePage(request: Request, env: Env) {
+  if (!env.OPENAI_API_KEY) return illustrationError("The AI story writer is not configured yet.", 503);
+  let body: RewritePageRequest;
+  try { body = await request.json(); } catch { return illustrationError("The page request could not be read.", 400); }
+  const pages = (body.pages || []).map(text => text.trim()).filter(Boolean).slice(0, 12);
+  const pageIndex = Math.min(pages.length - 1, Math.max(0, Number(body.pageIndex) || 0));
+  const words = [...new Set((body.words || []).map(word => word.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+  if (!pages.length || !words.length) return illustrationError("Add at least one CVC word before rewriting this page.", 400);
+  let openAIResponse: Response;
+  try {
+    openAIResponse = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-5.6-luna",
+        reasoning: { effort: "low" },
+        max_output_tokens: 500,
+        instructions: "Rewrite exactly one page of a young child's first-reading story. Preserve the same characters, action, tone, and narrative continuity with the pages immediately before and after it. Use several of the chosen CVC words naturally, without turning the page into an unrelated vocabulary sentence. Do not use any avoided words. Write no more than 12 words and 2 short sentences. Return only the required structured result.",
+        input: JSON.stringify({ title: body.title, theme: body.theme, characterName: body.characterName, pageToRewrite: pageIndex + 1, completeStory: pages, chosenCvcWords: words, wordsToAvoid: body.avoidWords || [] }),
+        text: { format: { type: "json_schema", name: "rewritten_story_page", strict: true, schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } } } },
+      }),
+    });
+  } catch { return illustrationError("The AI story service could not be reached. Please try again.", 502); }
+  const result = await openAIResponse.json().catch(() => ({})) as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
+  if (!openAIResponse.ok) return illustrationError("This page could not be rewritten. Please try again.", openAIResponse.status === 429 ? 429 : 502);
+  try {
+    const rewritten = JSON.parse(findResponseText(result)) as { text?: string };
+    if (!rewritten.text?.trim()) throw new Error("Missing text");
+    return new Response(JSON.stringify({ text: capPageText(rewritten.text, 12, 2), model: "gpt-5.6-luna" }), { headers: illustrationHeaders });
+  } catch { return illustrationError("This page needs another try before it can be used.", 502); }
 }
 
 async function handleIllustrationStatus(env: Env) {
@@ -238,6 +283,10 @@ export default {
     if (url.pathname === "/api/stories/status") {
       if (request.method !== "GET") return illustrationError("Method not allowed.", 405);
       return handleStoryStatus(env);
+    }
+    if (url.pathname === "/api/rewrite-page") {
+      if (request.method !== "POST") return illustrationError("Method not allowed.", 405);
+      return handleRewritePage(request, env);
     }
     if (url.pathname === "/api/illustrations/status") {
       if (request.method !== "GET") return illustrationError("Method not allowed.", 405);

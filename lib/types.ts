@@ -23,6 +23,8 @@ export const bookSchema = z.object({
   characterName: z.string().min(1),
   characterDescription: z.string(),
   targetWords: z.array(z.string()),
+  wordFamilies: z.array(z.string()).optional(),
+  avoidWords: z.array(z.string()).optional(),
   referenceImages: z.array(z.string()).optional(),
   pages: z.array(bookPageSchema).min(1),
   createdAt: z.string(),
