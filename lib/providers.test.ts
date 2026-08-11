@@ -76,4 +76,26 @@ describe("AI story provider", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("keeps uploaded pictures as book references for every illustration", async () => {
+    const originalFetch = globalThis.fetch;
+    const imageReference = "data:image/jpeg;base64,reference";
+    const imageCalls: Array<Record<string, unknown>> = [];
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === "/api/stories") return new Response(JSON.stringify({ story: {
+        title: "Picture Story", theme: "family", characterName: "Milo", characterDescription: "Milo wears a yellow hoodie.",
+        pages: Array.from({ length: 5 }, (_, index) => ({ text: `Milo can help ${index + 1}.`, illustrationPrompt: `Scene ${index + 1}.` })),
+      } }), { status: 200 });
+      imageCalls.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ imageUrl: "data:image/jpeg;base64,result" }), { status: 200 });
+    };
+    try {
+      const book = await new OpenAITextProvider().generateBook({ ...settings, generateImages: true, storyAttachments: [{ id: "one", name: "milo.jpg", mimeType: "image/jpeg", kind: "image", dataUrl: imageReference }] });
+      expect(book.referenceImages).toEqual([imageReference]);
+      expect(imageCalls).toHaveLength(5);
+      expect(imageCalls.every(call => (call.referenceImages as string[])[0] === imageReference)).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

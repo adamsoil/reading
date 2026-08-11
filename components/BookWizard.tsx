@@ -1,8 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
-import { GenerationSettings } from "@/lib/types";
+import { ChangeEvent, FormEvent, useState } from "react";
+import { ArrowLeft, ArrowRight, FileText, Paperclip, Sparkles, Trash2, Upload } from "lucide-react";
+import { GenerationSettings, StoryAttachment } from "@/lib/types";
 import { wordFamilies } from "@/lib/data";
 import { Button, Card, cn, Field, Pill } from "./ui";
 import { WordTagInput } from "./WordTagInput";
@@ -26,6 +26,36 @@ const automaticSettings: Omit<GenerationSettings, "storyPrompt" | "pageCount" | 
   generateImages: true,
 };
 
+const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = reject;
+  reader.readAsDataURL(file);
+});
+
+const readAsText = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = reject;
+  reader.readAsText(file);
+});
+
+async function prepareImage(file: File) {
+  const source = await readAsDataUrl(file);
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = reject;
+    element.src = source;
+  });
+  const scale = Math.min(1, 1200 / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.82);
+}
+
 export function BookWizard({
   onGenerate,
   onCancel,
@@ -39,8 +69,42 @@ export function BookWizard({
   const [requiredWords, setRequiredWords] = useState<string[]>([]);
   const [selectedFamilies, setSelectedFamilies] = useState<string[]>([]);
   const [avoidWords, setAvoidWords] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<StoryAttachment[]>([]);
+  const [attachmentNotice, setAttachmentNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  const addAttachments = async (event: ChangeEvent<HTMLInputElement>) => {
+    const available = Math.max(0, 4 - attachments.length);
+    const files = [...(event.target.files || [])].slice(0, available);
+    event.target.value = "";
+    if (!files.length) {
+      if (!available) setAttachmentNotice("You can add up to 4 attachments.");
+      return;
+    }
+    const supported = files.filter(file => file.type.startsWith("image/") || file.type === "application/pdf" || file.type === "text/plain");
+    if (supported.length !== files.length) {
+      setAttachmentNotice("Use a JPG, PNG, WebP, PDF, or plain text file.");
+    }
+    try {
+      const next = await Promise.all(supported.map(async file => {
+        if (file.type.startsWith("image/")) {
+          if (file.size > 5_000_000) throw new Error("Each image must be smaller than 5 MB.");
+          return { id: crypto.randomUUID(), name: file.name, mimeType: "image/jpeg", kind: "image" as const, dataUrl: await prepareImage(file) };
+        }
+        if (file.type === "application/pdf") {
+          if (file.size > 3_000_000) throw new Error("Each PDF must be smaller than 3 MB.");
+          return { id: crypto.randomUUID(), name: file.name, mimeType: file.type, kind: "pdf" as const, dataUrl: await readAsDataUrl(file) };
+        }
+        if (file.size > 200_000) throw new Error("Each text file must be smaller than 200 KB.");
+        return { id: crypto.randomUUID(), name: file.name, mimeType: file.type || "text/plain", kind: "text" as const, text: (await readAsText(file)).slice(0, 30_000) };
+      }));
+      setAttachments(current => [...current, ...next].slice(0, 4));
+      setAttachmentNotice(`${next.length} ${next.length === 1 ? "attachment" : "attachments"} ready to guide the story.`);
+    } catch (attachmentError) {
+      setAttachmentNotice(attachmentError instanceof Error ? attachmentError.message : "That attachment could not be read.");
+    }
+  };
 
   const continueToWords = () => {
     if (storyPrompt.trim().length < 10) {
@@ -63,6 +127,7 @@ export function BookWizard({
         requiredWords,
         wordFamilies: selectedFamilies,
         avoidWords,
+        storyAttachments: attachments,
       });
     } finally {
       setSubmitting(false);
@@ -115,6 +180,23 @@ export function BookWizard({
                   aria-describedby={error ? "story-prompt-error" : undefined}
                 />
                 {error ? <p id="story-prompt-error" className="mt-2 text-sm font-semibold text-rose-600">{error}</p> : null}
+              </Field>
+
+              <Field label="Add a picture or attachment (optional)" hint="Use a photo, drawing, PDF, or text note to guide the characters, setting, objects, or events in the story.">
+                <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/60 px-5 py-5 text-center transition hover:border-violet-400 hover:bg-violet-50">
+                  <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-violet-600 shadow-sm"><Upload className="h-5 w-5" /></span>
+                  <span className="mt-2 text-sm font-black text-slate-900">Choose pictures or files</span>
+                  <span className="mt-1 text-xs text-slate-500">Up to 4 JPG, PNG, WebP, PDF, or TXT files</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.txt" multiple onChange={addAttachments} className="sr-only" />
+                </label>
+                {attachments.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">{attachments.map(attachment => (
+                  <div key={attachment.id} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3">
+                    {attachment.kind === "image" && attachment.dataUrl ? <img src={attachment.dataUrl} alt="" className="h-12 w-12 rounded-xl object-cover" /> : <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600">{attachment.kind === "pdf" ? <FileText className="h-5 w-5" /> : <Paperclip className="h-5 w-5" />}</span>}
+                    <span className="min-w-0 flex-1"><b className="block truncate text-sm text-slate-900">{attachment.name}</b><span className="text-xs capitalize text-slate-500">{attachment.kind} reference</span></span>
+                    <button type="button" onClick={() => setAttachments(current => current.filter(item => item.id !== attachment.id))} className="rounded-xl p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label={`Remove ${attachment.name}`}><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                ))}</div> : null}
+                {attachmentNotice ? <p role="status" className="mt-2 text-xs font-semibold text-violet-700">{attachmentNotice}</p> : null}
               </Field>
 
               <Field label="Number of pages" hint="Each page will receive its own story text and illustration.">

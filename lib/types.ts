@@ -34,6 +34,15 @@ export const bookSchema = z.object({
 export type Book = z.infer<typeof bookSchema>;
 export type BookPage = z.infer<typeof bookPageSchema>;
 
+export type StoryAttachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  kind: "image" | "pdf" | "text";
+  dataUrl?: string;
+  text?: string;
+};
+
 export type GenerationSettings = {
   storyPrompt: string;
   title?: string;
@@ -55,6 +64,7 @@ export type GenerationSettings = {
   familiarNames: string[];
   characterDescription: string;
   generateImages: boolean;
+  storyAttachments?: StoryAttachment[];
 };
 
 export type WorksheetType = "trace" | "write" | "match-picture" | "circle-word" | "missing-vowel" | "first-sound" | "last-sound" | "word-family" | "read-draw" | "sentence" | "find-word" | "word-search" | "cut-match";

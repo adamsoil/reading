@@ -97,6 +97,7 @@ export class OpenAITextProvider implements TextGenerationProvider {
       targetWords,
       wordFamilies: settings.wordFamilies,
       avoidWords: settings.avoidWords,
+      referenceImages: (settings.storyAttachments || []).filter(attachment => attachment.kind === "image" && attachment.dataUrl).map(attachment => attachment.dataUrl!),
       pages: result.story.pages.slice(0, settings.pageCount).map((page, index) => {
         const text = page.text?.trim() || `${settings.characterName} has a happy day.`;
         return {
@@ -114,7 +115,7 @@ export class OpenAITextProvider implements TextGenerationProvider {
     if (settings.generateImages) {
       for (const page of book.pages) {
         onProgress?.(`Illustrating page ${page.pageNumber} of ${book.pages.length} with AI…`);
-        try { page.imageUrl = await this.images.generateImage(page.illustrationPrompt, page.pageNumber, { quality: "low" }); }
+        try { page.imageUrl = await this.images.generateImage(page.illustrationPrompt, page.pageNumber, { quality: "low", referenceImages: book.referenceImages }); }
         catch { /* Keep the finished story when one image fails. */ }
       }
     }
@@ -206,12 +207,13 @@ export class MockTextProvider implements TextGenerationProvider {
       return { id: uid(), pageNumber: i + 1, text: words, targetWordsUsed: s.requiredWords.filter(w => words.toLowerCase().includes(w.toLowerCase())), illustrationPrompt: `${s.characterDescription}. Page ${i + 1}: ${words} Set in ${s.setting || s.theme}. Warm colourful children's picture-book illustration, clear composition, no text, no logos, no trademarks, no frightening imagery.` };
     });
     const now = new Date().toISOString();
-    const draft: Book = { id, title, readingLevel: s.readingLevel, theme: s.theme, characterName: s.characterName, characterDescription: s.characterDescription, targetWords: s.requiredWords, pages, createdAt: now, updatedAt: now };
+    const referenceImages = (s.storyAttachments || []).filter(attachment => attachment.kind === "image" && attachment.dataUrl).map(attachment => attachment.dataUrl!);
+    const draft: Book = { id, title, readingLevel: s.readingLevel, theme: s.theme, characterName: s.characterName, characterDescription: s.characterDescription, targetWords: s.requiredWords, referenceImages, pages, createdAt: now, updatedAt: now };
     const validated = bookSchema.parse(draft);
     if (s.generateImages) {
       for (const page of validated.pages) {
         onProgress?.(`Creating page ${page.pageNumber} illustration…`);
-        try { page.imageUrl = await this.imageProvider.generateImage(page.illustrationPrompt, page.pageNumber); } catch { /* text still succeeds */ }
+        try { page.imageUrl = await this.imageProvider.generateImage(page.illustrationPrompt, page.pageNumber, { referenceImages }); } catch { /* text still succeeds */ }
       }
     }
     onProgress?.("Finishing your book…"); await delay(180);

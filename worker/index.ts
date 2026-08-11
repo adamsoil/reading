@@ -38,6 +38,13 @@ type StoryRequest = {
   wordFamilies?: string[];
   avoidWords?: string[];
   characterDescription?: string;
+  storyAttachments?: Array<{
+    name?: string;
+    mimeType?: string;
+    kind?: "image" | "pdf" | "text";
+    dataUrl?: string;
+    text?: string;
+  }>;
 };
 
 type RewritePageRequest = {
@@ -102,6 +109,17 @@ async function handleStory(request: Request, env: Env) {
     wordsToAvoid: (body.avoidWords || []).map(word => word.trim().toLowerCase()).filter(Boolean),
     automaticallyIllustrate: true,
   };
+  const attachments = (body.storyAttachments || []).slice(0, 4);
+  const attachmentContent: Array<Record<string, string>> = [];
+  for (const attachment of attachments) {
+    if (attachment.kind === "image" && attachment.dataUrl?.startsWith("data:image/")) {
+      attachmentContent.push({ type: "input_image", image_url: attachment.dataUrl, detail: "low" });
+    } else if (attachment.kind === "pdf" && attachment.dataUrl?.startsWith("data:application/pdf;base64,")) {
+      attachmentContent.push({ type: "input_file", filename: attachment.name?.slice(0, 120) || "story-reference.pdf", file_data: attachment.dataUrl });
+    } else if (attachment.kind === "text" && attachment.text) {
+      attachmentContent.push({ type: "input_text", text: `Attachment ${attachment.name || "story-notes.txt"}:\n${attachment.text.slice(0, 30_000)}` });
+    }
+  }
   const pageSchema = {
     type: "object",
     additionalProperties: false,
@@ -120,8 +138,11 @@ async function handleStory(request: Request, env: Env) {
         model: "gpt-5.6-luna",
         reasoning: { effort: "low" },
         max_output_tokens: 4000,
-        instructions: "Write a warm, coherent first-reading book for a young child using the user's prompt as the creative brief. Infer an appealing title, concise theme, main character name or label, and a specific consistent visual description for every recurring character. Give the story a clear beginning, small middle problem or discovery, and satisfying gentle ending. Naturally use every target word at least once across the book. Deliberately draw additional simple CVC words from the selected word families, but never use any word in wordsToAvoid. Keep the story coherent: reading-word requirements must support the action rather than becoming unrelated sentences. Each illustration prompt must stand alone and describe the complete visible scene, all recurring character appearances, action, setting, mood, lighting, art style, and composition. Ask for polished children's picture-book art with no written text, letters, logos, trademarks, or frightening imagery. Return only the required structured result.",
-        input: `Create the book from these requirements:\n${JSON.stringify(storyInput)}`,
+        instructions: "Write a warm, coherent first-reading book for a young child using the user's prompt as the creative brief. When attachments are provided, study them and incorporate their relevant characters, setting, objects, facts, or events into the story; do not mention that they were attached. Infer an appealing title, concise theme, main character name or label, and a specific consistent visual description for every recurring character. Give the story a clear beginning, small middle problem or discovery, and satisfying gentle ending. Naturally use every target word at least once across the book. Deliberately draw additional simple CVC words from the selected word families, but never use any word in wordsToAvoid. Keep the story coherent: reading-word requirements must support the action rather than becoming unrelated sentences. Each illustration prompt must stand alone and describe the complete visible scene, all recurring character appearances, action, setting, mood, lighting, art style, and composition. Ask for polished children's picture-book art with no written text, letters, logos, trademarks, or frightening imagery. Return only the required structured result.",
+        input: [{ role: "user", content: [
+          { type: "input_text", text: `Create the book from these requirements:\n${JSON.stringify(storyInput)}` },
+          ...attachmentContent,
+        ] }],
         text: { format: { type: "json_schema", name: "first_reading_book", strict: true, schema: {
           type: "object",
           additionalProperties: false,
